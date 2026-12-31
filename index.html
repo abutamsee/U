@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="de" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Royale Clone</title>
+<link rel="manifest" href="manifest.json">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #1a1a2e; color: #fff; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100vh; }
+  #hud { display: flex; justify-content: space-between; padding: 8px 16px; background: #16213e; font-size: 14px; }
+  #arena { flex: 1; position: relative; background: linear-gradient(#2d6a4f, #1b4332); overflow: hidden; cursor: crosshair; }
+  #river { position: absolute; left: 0; right: 0; top: 50%; height: 6px; background: #4a90d9; transform: translateY(-50%); pointer-events: none; }
+  #bridge-l, #bridge-r { position: absolute; top: 50%; width: 44px; height: 22px; background: #8b5a2b; transform: translate(-50%,-50%); border-radius: 3px; pointer-events: none; }
+  #bridge-l { left: 25%; } #bridge-r { left: 75%; }
+  .tower { position: absolute; width: 52px; height: 52px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; transform: translate(-50%,-50%); pointer-events: none; }
+  .tower.player { background: #3b82f6; border: 2px solid #93c5fd; }
+  .tower.enemy { background: #ef4444; border: 2px solid #fca5a5; }
+  .tower.king { width: 58px; height: 58px; }
+  .tower .thp { font-size: 10px; }
+  .tower.active { box-shadow: 0 0 12px #fbbf24; }
+  .unit { position: absolute; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; transform: translate(-50%,-50%); transition: left 0.08s linear, top 0.08s linear; z-index: 2; pointer-events: none; }
+  .unit.player { background: #3b82f6; border: 2px solid #93c5fd; }
+  .unit.enemy { background: #ef4444; border: 2px solid #fca5a5; }
+  .unit .hpbar { position: absolute; bottom: -7px; left: 2px; right: 2px; height: 3px; background: #000a; border-radius: 2px; overflow: hidden; }
+  .unit .hpbar > div { height: 100%; background: #22c55e; }
+  .unit.attacking { animation: attackPulse 0.3s; }
+  @keyframes attackPulse { 0% { transform: translate(-50%,-50%) scale(1); } 50% { transform: translate(-50%,-50%) scale(1.25); } 100% { transform: translate(-50%,-50%) scale(1); } }
+  .projectile { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #fbbf24; transform: translate(-50%,-50%); pointer-events: none; z-index: 3; box-shadow: 0 0 8px #fbbf24; }
+  .hit { position: absolute; font-size: 14px; font-weight: bold; color: #fff; text-shadow: 0 0 4px #000; transform: translate(-50%,-50%); pointer-events: none; z-index: 4; animation: hitFloat 0.6s forwards; }
+  @keyframes hitFloat { 0% { opacity: 1; transform: translate(-50%,-50%) scale(0.8); } 100% { opacity: 0; transform: translate(-50%,-120%) scale(1.3); } }
+  .explosion { position: absolute; border-radius: 50%; background: radial-gradient(circle, #fbbf24, #ef4444, transparent); transform: translate(-50%,-50%); pointer-events: none; z-index: 3; animation: explode 0.4s forwards; }
+  @keyframes explode { 0% { opacity: 1; transform: translate(-50%,-50%) scale(0.3); } 100% { opacity: 0; transform: translate(-50%,-50%) scale(1.2); } }
+  #placement-ghost { position: absolute; width: 40px; height: 40px; border-radius: 50%; border: 2px dashed #fbbf24; background: #fbbf2433; transform: translate(-50%,-50%); pointer-events: none; display: none; z-index: 5; }
+  #spell-zone { position: absolute; border: 2px dashed #fbbf24; background: #fbbf2422; border-radius: 50%; transform: translate(-50%,-50%); pointer-events: none; display: none; z-index: 5; }
+  #hand { display: flex; gap: 6px; padding: 8px; background: #16213e; overflow-x: auto; }
+  .card { position: relative; min-width: 64px; height: 84px; background: #0f3460; border: 2px solid #533483; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; user-select: none; flex-shrink: 0; }
+  .card:active { transform: scale(0.95); }
+  .card .cost { position: absolute; top: 2px; left: 5px; font-size: 12px; color: #fbbf24; font-weight: bold; }
+  .card .lvl { position: absolute; top: 2px; right: 5px; font-size: 9px; color: #a78bfa; }
+  .card .icon { font-size: 26px; }
+  .card .name { font-size: 9px; text-align: center; padding: 0 2px; line-height: 1.1; }
+  .card.disabled { opacity: 0.4; pointer-events: none; }
+  .card.queued { border-color: #fbbf24; box-shadow: 0 0 12px #fbbf24; }
+  #elixir { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: #16213e; }
+  #elixir-bar { flex: 1; height: 12px; background: #0f3460; border-radius: 6px; overflow: hidden; }
+  #elixir-fill { height: 100%; background: linear-gradient(90deg, #a855f7, #ec4899); width: 0%; transition: width 0.2s; }
+  #msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: 26px; font-weight: bold; text-shadow: 0 0 20px #000; display: none; z-index: 10; text-align: center; padding: 20px; background: #000a; border-radius: 12px; white-space: pre-line; }
+  #start { position: fixed; inset: 0; background: #1a1a2e; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; z-index: 100; padding: 20px; overflow-y: auto; }
+  #start button { padding: 10px 22px; font-size: 15px; background: #533483; color: #fff; border: none; border-radius: 8px; cursor: pointer; }
+  #start button:active { transform: scale(0.96); }
+  .topbar { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .badge { background: #16213e; padding: 6px 12px; border-radius: 8px; font-size: 14px; }
+  .gold { color: #fbbf24; } .trophy { color: #60a5fa; }
+  #toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #000c; padding: 8px 16px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 200; }
+  .panel { position: fixed; inset: 0; background: #1a1a2e; z-index: 150; display: none; flex-direction: column; padding: 12px; overflow-y: auto; }
+  .panel header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .panel header button { padding: 8px 16px; background: #533483; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  #deck-slots { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .slot { width: 60px; height: 78px; border: 2px dashed #533483; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 9px; color: #888; cursor: pointer; position: relative; }
+  .slot.filled { border-style: solid; background: #0f3460; color: #fff; }
+  .slot .icon { font-size: 22px; }
+  .slot .cost { position: absolute; top: 2px; left: 4px; font-size: 11px; color: #fbbf24; font-weight: bold; }
+  #collection { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; align-content: start; padding-bottom: 20px; }
+  .coll-card { position: relative; height: 84px; background: #0f3460; border: 2px solid #533483; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+  .coll-card.selected { border-color: #22c55e; box-shadow: 0 0 8px #22c55e; }
+  .coll-card.locked { opacity: 0.35; }
+  .coll-card .cost { position: absolute; top: 2px; left: 4px; font-size: 11px; color: #fbbf24; font-weight: bold; }
+  .coll-card .icon { font-size: 24px; }
+  .coll-card .name { font-size: 8px; text-align: center; padding: 0 2px; line-height: 1.1; }
+  #deck-info { font-size: 12px; color: #aaa; margin-bottom: 8px; }
+  .lang-btn { background: #0f3460 !important; padding: 6px 12px !important; font-size: 13px !important; }
+  .card-info-btn { position: absolute; bottom: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; background: #533483; color: #fff; font-size: 11px; font-weight: bold; display: flex; align-items: center; justify-content: center; border: none; cursor: pointer; }
+  .coll-info-btn { position: absolute; bottom: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: #533483; color: #fff; font-size: 10px; font-weight: bold; display: flex; align-items: center; justify-content: center; border: none; cursor: pointer; }
+  #info-modal { position: fixed; inset: 0; background: #000c; z-index: 300; display: none; align-items: center; justify-content: center; padding: 20px; }
+  #info-modal .box { background: #16213e; border-radius: 12px; padding: 20px; max-width: 360px; width: 100%; }
+  #info-modal h2 { margin-bottom: 8px; }
+  #info-modal .stat { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #ffffff11; font-size: 14px; }
+  #info-modal .desc { margin-top: 10px; font-size: 13px; color: #ccc; line-height: 1.4; }
+  #info-modal button { margin-top: 14px; padding: 8px 16px; background: #533483; color: #fff; border: none; border-radius: 6px; cursor: pointer; width: 100%; }
+  #trophy-road { display: flex; flex-direction: column; gap: 8px; }
+  .road-item { display: flex; justify-content: space-between; align-items: center; background: #0f3460; padding: 10px 14px; border-radius: 8px; }
+  .road-item.claimed { opacity: 0.5; }
+  .road-item button { padding: 6px 12px; background: #22c55e; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  .road-item button:disabled { background: #555; cursor: not-allowed; }
+  #shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+  .shop-card { background: #0f3460; border: 2px solid #533483; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .shop-card .icon { font-size: 30px; }
+  .shop-card .name { font-size: 11px; text-align: center; }
+  .shop-card .price { font-size: 12px; color: #fbbf24; }
+  .shop-card button { padding: 5px 10px; background: #22c55e; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .shop-card button:disabled { background: #555; cursor: not-allowed; }
+  #upgrade-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+  .upg-card { background: #0f3460; border: 2px solid #533483; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .upg-card .icon { font-size: 28px; }
+  .upg-card .name { font-size: 11px; text-align: center; }
+  .upg-card .lvl { font-size: 11px; color: #a78bfa; }
+  .upg-card .price { font-size: 12px; color: #fbbf24; }
+  .upg-card button { padding: 5px 10px; background: #3b82f6; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .upg-card button:disabled { background: #555; cursor: not-allowed; }
+</style>
+</head>
+<body>
+<div id="start">
+  <div style="display:flex;gap:8px;position:absolute;top:16px;right:16px">
+    <button class="lang-btn" onclick="setLang('de')">🇩🇪 DE</button>
+    <button class="lang-btn" onclick="setLang('ar')">🇸🇦 AR</button>
+  </div>
+  <h1 id="start-title">⚔️ Royale Clone</h1>
+  <div class="topbar">
+    <span class="badge trophy" id="trophies">🏆 0</span>
+    <span class="badge gold" id="coins">🪙 0</span>
+  </div>
+  <div class="topbar">
+    <button onclick="openDeckBuilder()" id="btn-deck">🃏 Deck</button>
+    <button onclick="openShop()" id="btn-shop">🛒 Shop</button>
+    <button onclick="openTrophyRoad()" id="btn-road">🏆 Trophäen-Straße</button>
+    <button onclick="openUpgrades()" id="btn-upg">⬆️ Upgrades</button>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:8px">
+    <button onclick="startGame('easy')" style="background:#22c55e" id="btn-easy">🟢 Leicht</button>
+    <button onclick="startGame('medium')" style="background:#f59e0b" id="btn-medium">🟡 Mittel</button>
+    <button onclick="startGame('hard')" style="background:#ef4444" id="btn-hard">🔴 Schwer</button>
+  </div>
+  <p id="start-desc" style="font-size:12px;color:#888;max-width:340px;text-align:center"></p>
+  <p id="start-tip" style="font-size:11px;color:#555;max-width:340px;text-align:center"></p>
+</div>
+
+<div id="deckbuilder" class="panel">
+  <header><strong id="db-title">Deck bearbeiten</strong><button onclick="closeDeckBuilder()" id="db-done">Fertig</button></header>
+  <div id="deck-slots"></div>
+  <div id="deck-info"></div>
+  <div id="collection"></div>
+</div>
+
+<div id="shop" class="panel">
+  <header><strong id="shop-title">Shop</strong><button onclick="closeShop()" id="shop-done">Schließen</button></header>
+  <div id="shop-grid"></div>
+</div>
+
+<div id="trophyroad" class="panel">
+  <header><strong id="road-title">Trophäen-Straße</strong><button onclick="closeTrophyRoad()" id="road-done">Schließen</button></header>
+  <div id="trophy-road"></div>
+</div>
+
+<div id="upgrades" class="panel">
+  <header><strong id="upg-title">Upgrades</strong><button onclick="closeUpgrades()" id="upg-done">Schließen</button></header>
+  <div id="upgrade-grid"></div>
+</div>
+
+<div id="info-modal">
+  <div class="box">
+    <h2 id="info-name"></h2>
+    <div id="info-stats"></div>
+    <div class="desc" id="info-desc"></div>
+    <button onclick="closeInfo()" id="info-close">Schließen</button>
+  </div>
+</div>
+
+<div id="app" style="display:none">
+  <div id="hud">
+    <span>👑 <span id="hud-you">Du</span>: <span id="player-crowns">0</span></span>
+    <span>🤖 <span id="hud-bot">Bot</span>: <span id="enemy-crowns">0</span></span>
+    <span>⏱ <span id="timer">180</span>s</span>
+  </div>
+  <div id="arena">
+    <div id="placement-ghost"></div>
+    <div id="spell-zone"></div>
+  </div>
+  <div id="elixir">
+    <span>💧 <span id="elixir-count">5</span>/10</span>
+    <div id="elixir-bar"><div id="elixir-fill"></div></div>
+  </div>
+  <div id="hand"></div>
+  <div id="msg"></div>
+</div>
+<div id="toast"></div>
+<script>
+// ============================================================
+//  SPRACHEN
+// ============================================================
+const I18N = {
+  de: {
+    title:'⚔️ Royale Clone', trophies:'🏆 {n}', coins:'🪙 {n}',
+    deckBtn:'🃏 Deck', shopBtn:'🛒 Shop', roadBtn:'🏆 Trophäen-Straße', upgBtn:'⬆️ Upgrades',
+    easy:'🟢 Leicht', medium:'🟡 Mittel', hard:'🔴 Schwer',
+    desc:'Leicht: Bot spielt langsam & zufällig · Mittel: Bot kontert · Schwer: Bot managt Elixier & zielt auf Türme',
+    tip:'Tippe eine Karte an, dann auf die Arena. Mit ℹ️ siehst du Werte. Gewinne durch Zerstören des Königsturms!',
+    you:'Du', bot:'Bot', deckTitle:'Deck bearbeiten', done:'Fertig', close:'Schließen',
+    shopTitle:'Shop (Karten kaufen)', roadTitle:'Trophäen-Straße', upgTitle:'Karten-Upgrades',
+    deckInfo:'Ausgewählt: {n}/8 · Ø Elixier: {avg}',
+    empty:'Leer', maxCards:'Maximal 8 Karten!', need8:'Deck muss genau 8 Karten haben!',
+    deckSaved:'Deck gespeichert!', needDeck:'Bitte zuerst 8 Karten wählen!',
+    spellHint:'Tippe auf die Arena, um den Zauber zu wirken.',
+    placeHint:'Tippe auf die Arena, um {name} zu platzieren.',
+    invalidPlace:'Karte nur auf deiner Seite platzieren!',
+    win:'🏆 SIEG!', loss:'💀 NIEDERLAGE', draw:'🤝 UNENTSCHIEDEN',
+    statsWin:'🏆 SIEG!\nTrophäen: +{r}\nCoins: +{c}\nKarten gespielt: {played}',
+    statsLoss:'💀 NIEDERLAGE\nTrophäen: {r}\nCoins: +{c}\nKarten gespielt: {played}',
+    statsDraw:'🤝 UNENTSCHIEDEN\nCoins: +{c}\nKarten gespielt: {played}',
+    infoHp:'HP', infoDmg:'Schaden', infoCost:'Elixier', infoRange:'Reichweite', infoSpeed:'Geschwindigkeit', infoType:'Typ',
+    infoCount:'Anzahl', infoRadius:'Radius', infoTarget:'Ziel',
+    typeMelee:'Nahkampf', typeRanged:'Fernkampf', typeSpell:'Zauber', typeStatic:'Statisch',
+    targetTower:'Nur Türme', targetAny:'Alles',
+    descMelee:'Greift Gegner im Nahkampf an.', descRanged:'Greift aus der Distanz an.',
+    descSpell:'Wirkt Flächenschaden im Zielradius.', descStatic:'Bewegt sich nicht, verteidigt aus der Distanz.',
+    descTower:'Läuft direkt auf Türme zu und ignoriert Truppen.',
+    buy:'Kaufen', owned:'Besitzt', locked:'Gesperrt', notEnoughCoins:'Nicht genug Coins!',
+    bought:'{name} gekauft!', alreadyOwned:'Schon besessen!',
+    upgradeBtn:'Upgrade', maxLvl:'Max', notEnough:'Zu wenig Coins!', upgraded:'{name} → Level {lvl}!',
+    claimed:'Belohnt!', claim:'Abholen', needTrophies:'Noch {n} Trophäen',
+    rewardCoins:'+{n} Coins', rewardCard:'Karte: {name}', rewardRandom:'Zufallskarte',
+    roadClaimed:'Belohnung abgeholt!', roadLocked:'Noch nicht genug Trophäen!',
+    noCardsYet:'Noch keine Karten besessen. Kaufe im Shop!'
+  },
+  ar: {
+    title:'⚔️ رويال كلون', trophies:'🏆 {n}', coins:'🪙 {n}',
+    deckBtn:'🃏 المجموعة', shopBtn:'🛒 المتجر', roadBtn:'🏆 طريق الكؤوس', upgBtn:'⬆️ الترقيات',
+    easy:'🟢 سهل', medium:'🟡 متوسط', hard:'🔴 صعب',
+    desc:'سهل: البوت بطيء وعشوائي · متوسط: البوت يرد · صعب: البوت يدير الإكسير ويستهدف الأبراج',
+    tip:'اضغط بطاقة ثم الساحة. ℹ️ يعرض القيم. اربح بتدمير برج الملك!',
+    you:'أنت', bot:'البوت', deckTitle:'تعديل المجموعة', done:'تم', close:'إغلاق',
+    shopTitle:'المتجر (شراء بطاقات)', roadTitle:'طريق الكؤوس', upgTitle:'ترقيات البطاقات',
+    deckInfo:'المختار: {n}/8 · متوسط الإكسير: {avg}',
+    empty:'فارغ', maxCards:'الحد الأقصى 8 بطاقات!', need8:'يجب اختيار 8 بطاقات!',
+    deckSaved:'تم حفظ المجموعة!', needDeck:'اختر 8 بطاقات أولاً!',
+    spellHint:'اضغط على الساحة لإطلاق السحر.',
+    placeHint:'اضغط على الساحة لوضع {name}.',
+    invalidPlace:'ضع البطاقة على جانبك فقط!',
+    win:'🏆 فوز!', loss:'💀 خسارة', draw:'🤝 تعادل',
+    statsWin:'🏆 فوز!\nالكؤوس: +{r}\nالعملات: +{c}\nالبطاقات: {played}',
+    statsLoss:'💀 خسارة\nالكؤوس: {r}\nالعملات: +{c}\nالبطاقات: {played}',
+    statsDraw:'🤝 تعادل\nالعملات: +{c}\nالبطاقات: {played}',
+    infoHp:'الصحة', infoDmg:'الضرر', infoCost:'الإكسير', infoRange:'المدى', infoSpeed:'السرعة', infoType:'النوع',
+    infoCount:'العدد', infoRadius:'النطاق', infoTarget:'الهدف',
+    typeMelee:'قريب', typeRanged:'بعيد', typeSpell:'سحر', typeStatic:'ثابت',
+    targetTower:'الأبراج فقط', targetAny:'الكل',
+    descMelee:'يهاجم الأعداء في القتال القريب.', descRanged:'يهاجم من بعيد.',
+    descSpell:'يسبب ضررًا جماعيًا في النطاق.', descStatic:'لا يتحرك، يدافع من بعيد.',
+    descTower:'يتجه مباشرة إلى الأبراج ويتجاهل الجنود.',
+    buy:'شراء', owned:'مملوك', locked:'مقفل', notEnoughCoins:'عملات غير كافية!',
+    bought:'تم شراء {name}!', alreadyOwned:'مملوك بالفعل!',
+    upgradeBtn:'ترقية', maxLvl:'أقصى', notEnough:'عملات غير كافية!', upgraded:'{name} → المستوى {lvl}!',
+    claimed:'تم الاستلام!', claim:'استلام', needTrophies:'تحتاج {n} كؤوس',
+    rewardCoins:'+{n} عملة', rewardCard:'بطاقة: {name}', rewardRandom:'بطاقة عشوائية',
+    roadClaimed:'تم استلام المكافأة!', roadLocked:'كؤوس غير كافية!',
+    noCardsYet:'لا بطاقات بعد. اشترِ من المتجر!'
+  }
+};
+let lang = localStorage.getItem('lang') || 'de';
+function t(key, vars = {}) {
+  let s = (I18N[lang] && I18N[lang][key]) || I18N.de[key] || key;
+  Object.keys(vars).forEach(k => { s = s.replace('{' + k + '}', vars[k]); });
+  return s;
+}
+function cardName(card) { return (lang === 'ar' && card.nameAr) ? card.nameAr : card.name; }
+function setLang(l) {
+  lang = l; localStorage.setItem('lang', l);
+  document.documentElement.lang = l;
+  document.documentElement.dir = (l === 'ar') ? 'rtl' : 'ltr';
+  applyLang();
+}
+function applyLang() {
+  document.getElementById('start-title').textContent = t('title');
+  document.getElementById('btn-deck').textContent = t('deckBtn');
+  document.getElementById('btn-shop').textContent = t('shopBtn');
+  document.getElementById('btn-road').textContent = t('roadBtn');
+  document.getElementById('btn-upg').textContent = t('upgBtn');
+  document.getElementById('btn-easy').textContent = t('easy');
+  document.getElementById('btn-medium').textContent = t('medium');
+  document.getElementById('btn-hard').textContent = t('hard');
+  document.getElementById('start-desc').textContent = t('desc');
+  document.getElementById('start-tip').textContent = t('tip');
+  document.getElementById('db-title').textContent = t('deckTitle');
+  document.getElementById('db-done').textContent = t('done');
+  document.getElementById('shop-title').textContent = t('shopTitle');
+  document.getElementById('shop-done').textContent = t('close');
+  document.getElementById('road-title').textContent = t('roadTitle');
+  document.getElementById('road-done').textContent = t('close');
+  document.getElementById('upg-title').textContent = t('upgTitle');
+  document.getElementById('upg-done').textContent = t('close');
+  document.getElementById('info-close').textContent = t('close');
+  document.getElementById('hud-you').textContent = t('you');
+  document.getElementById('hud-bot').textContent = t('bot');
+  document.getElementById('trophies').textContent = t('trophies', { n: state.trophies });
+  document.getElementById('coins').textContent = t('coins', { n: state.coins });
+  if (document.getElementById('deckbuilder').style.display === 'flex') renderDeckBuilder();
+  if (document.getElementById('shop').style.display === 'flex') renderShop();
+  if (document.getElementById('trophyroad').style.display === 'flex') renderTrophyRoad();
+  if (document.getElementById('upgrades').style.display === 'flex') renderUpgrades();
+  if (state.running) renderHand();
+}
+
+// ============================================================
+//  50 KARTEN
+// ============================================================
+const CARDS = [
+  { id:'knight', name:'Ritter', nameAr:'الفارس', cost:3, icon:'🛡️', hp:600, dmg:80, speed:1.2, range:1.2, type:'melee', rarity:'common' },
+  { id:'goblin', name:'Goblins', nameAr:'العفاريت', cost:2, icon:'👺', hp:150, dmg:50, speed:1.8, range:1.0, type:'melee', count:3, rarity:'common' },
+  { id:'minipekka', name:'Mini-PEKKA', nameAr:'ميني بيكا', cost:4, icon:'⚔️', hp:800, dmg:160, speed:1.5, range:1.2, type:'melee', rarity:'rare' },
+  { id:'giant', name:'Riese', nameAr:'العملاق', cost:5, icon:'🦣', hp:1500, dmg:120, speed:0.7, range:1.5, type:'melee', target:'tower', rarity:'rare' },
+  { id:'skeleton', name:'Skelette', nameAr:'الهياكل', cost:1, icon:'💀', hp:80, dmg:40, speed:1.6, range:1.0, type:'melee', count:4, rarity:'common' },
+  { id:'barbarian', name:'Barbaren', nameAr:'البرابرة', cost:5, icon:'🪓', hp:350, dmg:90, speed:1.3, range:1.1, type:'melee', count:4, rarity:'common' },
+  { id:'valkyrie', name:'Valkyre', nameAr:'الفالكيري', cost:4, icon:'🛡️', hp:900, dmg:100, speed:1.2, range:1.2, type:'melee', rarity:'rare' },
+  { id:'prince', name:'Prinz', nameAr:'الأمير', cost:5, icon:'🐴', hp:1000, dmg:180, speed:1.4, range:1.3, type:'melee', rarity:'epic' },
+  { id:'pekka', name:'PEKKA', nameAr:'بيكا', cost:7, icon:'🗡️', hp:2000, dmg:300, speed:0.8, range:1.3, type:'melee', rarity:'epic' },
+  { id:'golem', name:'Golem', nameAr:'الجولم', cost:8, icon:'🪨', hp:3500, dmg:200, speed:0.5, range:1.6, type:'melee', target:'tower', rarity:'epic' },
+  { id:'giant_skel', name:'Riesenskelett', nameAr:'الهيكل العملاق', cost:6, icon:'☠️', hp:1800, dmg:150, speed:0.9, range:1.4, type:'melee', target:'tower', rarity:'epic' },
+  { id:'hog', name:'Wildschwein', nameAr:'الخنزير', cost:4, icon:'🐗', hp:800, dmg:160, speed:2.0, range:1.2, type:'melee', target:'tower', rarity:'rare' },
+  { id:'lumberjack', name:'Holzfäller', nameAr:'الحطاب', cost:4, icon:'🪓', hp:900, dmg:140, speed:1.7, range:1.2, type:'melee', rarity:'epic' },
+  { id:'dark_prince', name:'Finsterer Prinz', nameAr:'الأمير المظلم', cost:5, icon:'🛡️', hp:1100, dmg:150, speed:1.3, range:1.3, type:'melee', rarity:'epic' },
+  { id:'royal_giant', name:'Riesenritter', nameAr:'الفارس العملاق', cost:6, icon:'🐘', hp:1600, dmg:140, speed:0.8, range:1.5, type:'melee', target:'tower', rarity:'epic' },
+  { id:'ice_golem', name:'Eisgolem', nameAr:'جولم الجليد', cost:2, icon:'🧊', hp:600, dmg:40, speed:1.0, range:1.2, type:'melee', rarity:'rare' },
+  { id:'fire_spirit', name:'Feuergeist', nameAr:'روح النار', cost:1, icon:'🔥', hp:100, dmg:80, speed:2.0, range:1.0, type:'melee', rarity:'common' },
+  { id:'ice_spirit', name:'Eisgeist', nameAr:'روح الجليد', cost:1, icon:'❄️', hp:100, dmg:40, speed:2.0, range:1.0, type:'melee', rarity:'common' },
+  { id:'skeleton_army', name:'Skelettarmee', nameAr:'جيش الهياكل', cost:3, icon:'💀', hp:80, dmg:40, speed:1.6, range:1.0, type:'melee', count:7, rarity:'epic' },
+  { id:'goblin_gang', name:'Goblinbande', nameAr:'عصابة العفاريت', cost:3, icon:'👺', hp:120, dmg:50, speed:1.8, range:1.0, type:'melee', count:3, rarity:'common' },
+  { id:'elite_barb', name:'Elite-Barbaren', nameAr:'البرابرة النخبة', cost:6, icon:'🪓', hp:500, dmg:120, speed:1.3, range:1.1, type:'melee', count:2, rarity:'rare' },
+  { id:'bowler', name:'Bowler', nameAr:'البولر', cost:5, icon:'🎳', hp:1300, dmg:180, speed:0.9, range:1.4, type:'melee', rarity:'epic' },
+  { id:'executioner', name:'Henker', nameAr:'الجلاد', cost:5, icon:'🪓', hp:900, dmg:120, speed:1.0, range:4.5, type:'ranged', rarity:'epic' },
+  { id:'archer', name:'Bogenschützin', nameAr:'الرامية', cost:3, icon:'🏹', hp:250, dmg:60, speed:1.0, range:5, type:'ranged', count:2, rarity:'common' },
+  { id:'musketeer', name:'Musketierin', nameAr:'المسكيتير', cost:4, icon:'🔫', hp:400, dmg:100, speed:1.0, range:6, type:'ranged', rarity:'rare' },
+  { id:'wizard', name:'Magier', nameAr:'الساحر', cost:5, icon:'🧙', hp:500, dmg:130, speed:1.0, range:5, type:'ranged', rarity:'rare' },
+  { id:'witch', name:'Hexe', nameAr:'الساحرة', cost:5, icon:'🧙‍♀️', hp:600, dmg:80, speed:1.0, range:5, type:'ranged', rarity:'epic' },
+  { id:'baby_dragon', name:'Babydrache', nameAr:'التنين الصغير', cost:4, icon:'🐉', hp:700, dmg:100, speed:1.2, range:3, type:'ranged', rarity:'epic' },
+  { id:'dart_goblin', name:'Speergoblin', nameAr:'عفريت الرمح', cost:3, icon:'🎯', hp:200, dmg:60, speed:1.5, range:5, type:'ranged', rarity:'common' },
+  { id:'fly_machine', name:'Flugmaschine', nameAr:'آلة الطيران', cost:4, icon:'🚁', hp:600, dmg:90, speed:1.3, range:4, type:'ranged', rarity:'rare' },
+  { id:'inferno_tower', name:'Infernoturm', nameAr:'برج الجحيم', cost:5, icon:'🔥', hp:900, dmg:200, speed:0, range:5.5, type:'ranged', static:true, rarity:'rare' },
+  { id:'cannon', name:'Kanone', nameAr:'المدفع', cost:3, icon:'💣', hp:700, dmg:120, speed:0, range:5.5, type:'ranged', static:true, rarity:'common' },
+  { id:'tesla', name:'Tesla', nameAr:'التسلا', cost:4, icon:'⚡', hp:700, dmg:150, speed:0, range:5.5, type:'ranged', static:true, rarity:'common' },
+  { id:'bomb_tower', name:'Bombenturm', nameAr:'برج القنابل', cost:4, icon:'🧨', hp:800, dmg:160, speed:0, range:5.5, type:'ranged', static:true, rarity:'rare' },
+  { id:'mortar', name:'Mörser', nameAr:'الهاون', cost:4, icon:'💥', hp:600, dmg:200, speed:0, range:7, type:'ranged', static:true, rarity:'rare' },
+  { id:'xbow', name:'Armbrust', nameAr:'القوس', cost:6, icon:'🏹', hp:800, dmg:120, speed:0, range:7, type:'ranged', static:true, rarity:'epic' },
+  { id:'hunter', name:'Jäger', nameAr:'الصياد', cost:4, icon:'🔫', hp:500, dmg:140, speed:1.1, range:3, type:'ranged', rarity:'epic' },
+  { id:'zappies', name:'Zappies', nameAr:'الزابيز', cost:4, icon:'⚡', hp:300, dmg:80, speed:1.0, range:4, type:'ranged', count:3, rarity:'rare' },
+  { id:'flying_machine', name:'Fliegende Maschine', nameAr:'الآلة الطائرة', cost:5, icon:'🛩️', hp:800, dmg:120, speed:1.2, range:4, type:'ranged', rarity:'epic' },
+  { id:'arrows', name:'Pfeile', nameAr:'السهام', cost:3, icon:'🎯', hp:0, dmg:80, speed:0, range:0, type:'spell', radius:3, rarity:'common' },
+  { id:'fireball', name:'Feuerball', nameAr:'كرة النار', cost:4, icon:'🔥', hp:0, dmg:200, speed:0, range:0, type:'spell', radius:2.5, rarity:'rare' },
+  { id:'zap', name:'Blitz', nameAr:'الصاعقة', cost:2, icon:'⚡', hp:0, dmg:100, speed:0, range:0, type:'spell', radius:2.5, rarity:'common' },
+  { id:'poison', name:'Gift', nameAr:'السم', cost:4, icon:'☠️', hp:0, dmg:150, speed:0, range:0, type:'spell', radius:3, rarity:'epic' },
+  { id:'freeze', name:'Einfrieren', nameAr:'التجميد', cost:3, icon:'❄️', hp:0, dmg:60, speed:0, range:0, type:'spell', radius:3, rarity:'epic' },
+  { id:'lightning', name:'Blitzschlag', nameAr:'الصاعقة الكبرى', cost:6, icon:'🌩️', hp:0, dmg:300, speed:0, range:0, type:'spell', radius:2, rarity:'epic' },
+  { id:'rocket', name:'Rakete', nameAr:'الصاروخ', cost:6, icon:'🚀', hp:0, dmg:400, speed:0, range:0, type:'spell', radius:2, rarity:'rare' },
+  { id:'earthquake', name:'Erdbeben', nameAr:'الزلزال', cost:3, icon:'🌋', hp:0, dmg:120, speed:0, range:0, type:'spell', radius:3, rarity:'epic' },
+  { id:'tornado', name:'Tornado', nameAr:'الإعصار', cost:3, icon:'🌪️', hp:0, dmg:70, speed:0, range:0, type:'spell', radius:2.5, rarity:'epic' },
+  { id:'clone', name:'Klon', nameAr:'النسخ', cost:3, icon:'👥', hp:0, dmg:0, speed:0, range:0, type:'spell', radius:3, rarity:'epic' },
+  { id:'mirror', name:'Spiegel', nameAr:'المرآة', cost:2, icon:'🪞', hp:0, dmg:0, speed:0, range:0, type:'spell', radius:1, rarity:'epic' }
+];
+if (CARDS.length !== 50) console.warn('Kartenanzahl:', CARDS.length);
+
+// ============================================================
+//  BOT-KONFIG
+// ============================================================
+const BOT_CONFIG = {
+  easy:   { thinkMs: 4000, elixirBuffer: 0, aggression: 0.4,  smartTarget: false, spellChance: 0.15 },
+  medium: { thinkMs: 2500, elixirBuffer: 1, aggression: 0.65, smartTarget: true,  spellChance: 0.35 },
+  hard:   { thinkMs: 1400, elixirBuffer: 2, aggression: 0.9,  smartTarget: true,  spellChance: 0.6  }
+};
+let botConfig = BOT_CONFIG.easy, botTimer = null;
+let elixirTimer = null, gameTimer = null;
+
+// ============================================================
+//  TURM-KONFIG
+// ============================================================
+const TOWER_CFG = {
+  princess: { hp: 3000, dmg: 90, range: 7, attackCd: 0.8 },
+  king:     { hp: 4500, dmg: 110, range: 6, attackCd: 1.0 }
+};
+
+// ============================================================
+//  ZUSTAND
+// ============================================================
+const STARTER_DECK = ['knight','archer','giant','goblin','minipekka','arrows','fireball','musketeer'];
+const STARTER_OWNED = [...STARTER_DECK];
+let state = {
+  running: false, timeLeft: 180, difficulty: 'easy',
+  elixir: 5, enemyElixir: 5,
+  playerCrowns: 0, enemyCrowns: 0,
+  units: [], towers: [], nextId: 1,
+  hand: [], deck: [], enemyHand: [], enemyDeck: [],
+  trophies: parseInt(localStorage.getItem('trophies') || '0'),
+  coins: parseInt(localStorage.getItem('coins') || '0'),
+  owned: JSON.parse(localStorage.getItem('owned') || 'null') || [...STARTER_OWNED],
+  deckIds: JSON.parse(localStorage.getItem('deckIds') || 'null') || [...STARTER_DECK],
+  cardLevels: JSON.parse(localStorage.getItem('cardLevels') || '{}'),
+  claimedRoad: JSON.parse(localStorage.getItem('claimedRoad') || '[]'),
+  cardsPlayed: 0, damageDealt: 0
+};
+const PLAYER_TOWER_Y = 88, ENEMY_TOWER_Y = 12;
+
+const TROPHY_ROAD = [
+  { at: 50,  type: 'coins', amount: 100 },
+  { at: 100, type: 'card',  id: 'valkyrie' },
+  { at: 150, type: 'coins', amount: 200 },
+  { at: 200, type: 'random' },
+  { at: 300, type: 'coins', amount: 300 },
+  { at: 400, type: 'card',  id: 'hog' },
+  { at: 500, type: 'coins', amount: 500 },
+  { at: 650, type: 'random' },
+  { at: 800, type: 'coins', amount: 800 },
+  { at: 1000, type: 'card', id: 'pekka' },
+  { at: 1300, type: 'coins', amount: 1000 },
+  { at: 1600, type: 'random' },
+  { at: 2000, type: 'coins', amount: 2000 }
+];
+const SHOP_PRICE = { common: 50, rare: 150, epic: 400 };
+
+function shuffle(arr) { return arr.sort(() => Math.random() - 0.5); }
+function dist(x1, y1, x2, y2) { return Math.hypot(x1 - x2, y1 - y2); }
+function cardById(id) { return CARDS.find(c => c.id === id); }
+function cardLevel(id) { return state.cardLevels[id] || 1; }
+function scaled(card, level) {
+  const mult = 1 + (level - 1) * 0.1;
+  return { ...card, hp: Math.round(card.hp * mult), dmg: Math.round(card.dmg * mult) };
+}
+function saveProgress() {
+  localStorage.setItem('trophies', state.trophies);
+  localStorage.setItem('coins', state.coins);
+  localStorage.setItem('owned', JSON.stringify(state.owned));
+  localStorage.setItem('deckIds', JSON.stringify(state.deckIds));
+  localStorage.setItem('cardLevels', JSON.stringify(state.cardLevels));
+  localStorage.setItem('claimedRoad', JSON.stringify(state.claimedRoad));
+}
+function refreshBadges() {
+  document.getElementById('trophies').textContent = t('trophies', { n: state.trophies });
+  document.getElementById('coins').textContent = t('coins', { n: state.coins });
+}
+
+// ============================================================
+//  INFO-MODAL
+// ============================================================
+function openInfo(cardId) {
+  const c = cardById(cardId);
+  if (!c) return;
+  const lvl = cardLevel(cardId);
+  const s = scaled(c, lvl);
+  document.getElementById('info-name').textContent = `${c.icon} ${cardName(c)} (Lv${lvl})`;
+  let stats = '';
+  const row = (k, v) => { stats += `<div class="stat"><span>${k}</span><span>${v}</span></div>`; };
+  row(t('infoCost'), c.cost);
+  row(t('infoType'), t('type' + c.type.charAt(0).toUpperCase() + c.type.slice(1)) || c.type);
+  if (c.type !== 'spell') { row(t('infoHp'), s.hp); row(t('infoDmg'), s.dmg); }
+  else { row(t('infoDmg'), s.dmg); row(t('infoRadius'), c.radius); }
+  if (c.type !== 'spell') { row(t('infoRange'), c.range); row(t('infoSpeed'), c.speed); }
+  if (c.count) row(t('infoCount'), c.count);
+  if (c.target === 'tower') row(t('infoTarget'), t('targetTower'));
+  else if (c.type !== 'spell') row(t('infoTarget'), t('targetAny'));
+  document.getElementById('info-stats').innerHTML = stats;
+  let desc = '';
+  if (c.type === 'spell') desc = t('descSpell');
+  else if (c.type === 'ranged' && c.static) desc = t('descStatic');
+  else if (c.type === 'ranged') desc = t('descRanged');
+  else desc = t('descMelee');
+  if (c.target === 'tower') desc += ' ' + t('descTower');
+  document.getElementById('info-desc').textContent = desc;
+  document.getElementById('info-modal').style.display = 'flex';
+}
+function closeInfo() { document.getElementById('info-modal').style.display = 'none'; }
+
+// ============================================================
+//  DECK-BUILDER
+// ============================================================
+let builderSelection = [...state.deckIds];
+function openDeckBuilder() {
+  builderSelection = [...state.deckIds];
+  document.getElementById('deckbuilder').style.display = 'flex';
+  renderDeckBuilder();
+}
+function closeDeckBuilder() {
+  if (builderSelection.length !== 8) { showToast(t('need8')); return; }
+  state.deckIds = [...builderSelection];
+  saveProgress();
+  document.getElementById('deckbuilder').style.display = 'none';
+  showToast(t('deckSaved'));
+}
+function toggleCardInDeck(id) {
+  if (!state.owned.includes(id)) { showToast(t('locked')); return; }
+  const idx = builderSelection.indexOf(id);
+  if (idx >= 0) builderSelection.splice(idx, 1);
+  else {
+    if (builderSelection.length >= 8) { showToast(t('maxCards')); return; }
+    builderSelection.push(id);
+  }
+  renderDeckBuilder();
+}
+function renderDeckBuilder() {
+  const slots = document.getElementById('deck-slots');
+  slots.innerHTML = '';
+  for (let i = 0; i < 8; i++) {
+    const div = document.createElement('div');
+    div.className = 'slot' + (builderSelection[i] ? ' filled' : '');
+    if (builderSelection[i]) {
+      const c = cardById(builderSelection[i]);
+      div.innerHTML = `<span class="cost">${c.cost}</span><span class="icon">${c.icon}</span><span>${cardName(c)}</span>`;
+      div.onclick = () => toggleCardInDeck(c.id);
+    } else div.textContent = t('empty');
+    slots.appendChild(div);
+  }
+  const avg = builderSelection.length
+    ? (builderSelection.reduce((s, id) => s + cardById(id).cost, 0) / builderSelection.length).toFixed(1)
+    : '0.0';
+  document.getElementById('deck-info').textContent = t('deckInfo', { n: builderSelection.length, avg });
+  const coll = document.getElementById('collection');
+  coll.innerHTML = '';
+  CARDS.forEach(c => {
+    const owned = state.owned.includes(c.id);
+    const selected = builderSelection.includes(c.id);
+    const div = document.createElement('div');
+    div.className = 'coll-card' + (selected ? ' selected' : '') + (owned ? '' : ' locked');
+    div.innerHTML = `<span class="cost">${c.cost}</span><span class="icon">${c.icon}</span><span class="name">${cardName(c)}</span>` +
+                    `<button class="coll-info-btn" data-id="${c.id}">ℹ️</button>`;
+    div.onclick = (e) => {
+      if (e.target.classList.contains('coll-info-btn')) { openInfo(c.id); return; }
+      toggleCardInDeck(c.id);
+    };
+    coll.appendChild(div);
+  });
+}
+
+// ============================================================
+//  SHOP
+// ============================================================
+function openShop() { document.getElementById('shop').style.display = 'flex'; renderShop(); }
+function closeShop() { document.getElementById('shop').style.display = 'none'; }
+function renderShop() {
+  const grid = document.getElementById('shop-grid');
+  grid.innerHTML = '';
+  CARDS.forEach(c => {
+    const owned = state.owned.includes(c.id);
+    const price = SHOP_PRICE[c.rarity] || 100;
+    const div = document.createElement('div');
+    div.className = 'shop-card';
+    div.innerHTML = `<span class="icon">${c.icon}</span><span class="name">${cardName(c)}</span>` +
+                    `<span class="price">🪙 ${price}</span>`;
+    const btn = document.createElement('button');
+    if (owned) { btn.textContent = t('owned'); btn.disabled = true; }
+    else {
+      btn.textContent = t('buy');
+      btn.disabled = state.coins < price;
+      btn.onclick = () => buyCard(c.id, price);
+    }
+    div.appendChild(btn);
+    grid.appendChild(div);
+  });
+}
+function buyCard(id, price) {
+  if (state.owned.includes(id)) { showToast(t('alreadyOwned')); return; }
+  if (state.coins < price) { showToast(t('notEnoughCoins')); return; }
+  state.coins -= price;
+  state.owned.push(id);
+  saveProgress();
+  refreshBadges();
+  renderShop();
+  showToast(t('bought', { name: cardName(cardById(id)) }));
+}
+
+// ============================================================
+//  TROPHY ROAD
+// ============================================================
+function openTrophyRoad() { document.getElementById('trophyroad').style.display = 'flex'; renderTrophyRoad(); }
+function closeTrophyRoad() { document.getElementById('trophyroad').style.display = 'none'; }
+function renderTrophyRoad() {
+  const el = document.getElementById('trophy-road');
+  el.innerHTML = '';
+  TROPHY_ROAD.forEach((r, i) => {
+    const claimed = state.claimedRoad.includes(i);
+    const unlocked = state.trophies >= r.at;
+    const div = document.createElement('div');
+    div.className = 'road-item' + (claimed ? ' claimed' : '');
+    let rewardText = '';
+    if (r.type === 'coins') rewardText = t('rewardCoins', { n: r.amount });
+    else if (r.type === 'card') rewardText = t('rewardCard', { name: cardName(cardById(r.id)) });
+    else rewardText = t('rewardRandom');
+    div.innerHTML = `<span>🏆 ${r.at} · ${rewardText}</span>`;
+    const btn = document.createElement('button');
+    if (claimed) { btn.textContent = t('claimed'); btn.disabled = true; }
+    else if (!unlocked) { btn.textContent = t('needTrophies', { n: r.at - state.trophies }); btn.disabled = true; }
+    else { btn.textContent = t('claim'); btn.onclick = () => claimRoad(i); }
+    div.appendChild(btn);
+    el.appendChild(div);
+  });
+}
+function claimRoad(i) {
+  const r = TROPHY_ROAD[i];
+  if (state.claimedRoad.includes(i)) return;
+  if (state.trophies < r.at) { showToast(t('roadLocked')); return; }
+  if (r.type === 'coins') { state.coins += r.amount; showToast(t('rewardCoins', { n: r.amount })); }
+  else if (r.type === 'card') {
+    if (!state.owned.includes(r.id)) state.owned.push(r.id);
+    showToast(t('rewardCard', { name: cardName(cardById(r.id)) }));
+  } else {
+    const unowned = CARDS.filter(c => !state.owned.includes(c.id));
+    if (unowned.length) {
+      const c = unowned[Math.floor(Math.random() * unowned.length)];
+      state.owned.push(c.id);
+      showToast(t('rewardCard', { name: cardName(c) }));
+    } else { state.coins += 200; showToast(t('rewardCoins', { n: 200 })); }
+  }
+  state.claimedRoad.push(i);
+  saveProgress();
+  refreshBadges();
+  renderTrophyRoad();
+}
+
+// ============================================================
+//  UPGRADES
+// ============================================================
+function openUpgrades() { document.getElementById('upgrades').style.display = 'flex'; renderUpgrades(); }
+function closeUpgrades() { document.getElementById('upgrades').style.display = 'none'; }
+function upgradeCost(lvl) { return 50 * lvl * lvl; }
+function renderUpgrades() {
+  const grid = document.getElementById('upgrade-grid');
+  grid.innerHTML = '';
+  state.owned.forEach(id => {
+    const c = cardById(id);
+    const lvl = cardLevel(id);
+    const cost = upgradeCost(lvl);
+    const maxed = lvl >= 9;
+    const div = document.createElement('div');
+    div.className = 'upg-card';
+    div.innerHTML = `<span class="icon">${c.icon}</span><span class="name">${cardName(c)}</span>` +
+                    `<span class="lvl">Lv${lvl}</span>` +
+                    `<span class="price">${maxed ? t('maxLvl') : '🪙 ' + cost}</span>`;
+    const btn = document.createElement('button');
+    btn.textContent = maxed ? t('maxLvl') : t('upgradeBtn');
+    btn.disabled = maxed || state.coins < cost;
+    btn.onclick = () => upgradeCard(id);
+    div.appendChild(btn);
+    grid.appendChild(div);
+  });
+}
+function upgradeCard(id) {
+  const lvl = cardLevel(id);
+  if (lvl >= 9) return;
+  const cost = upgradeCost(lvl);
+  if (state.coins < cost) { showToast(t('notEnough')); return; }
+  state.coins -= cost;
+  state.cardLevels[id] = lvl + 1;
+  saveProgress();
+  refreshBadges();
+  renderUpgrades();
+  showToast(t('upgraded', { name: cardName(cardById(id)), lvl: lvl + 1 }));
+}
+
+// ============================================================
+//  TÜRME
+// ============================================================
+function makeTower(id, side, x, y, kind) {
+  const cfg = TOWER_CFG[kind];
+  return {
+    id, side, x, y, kind,
+    hp: cfg.hp, maxHp: cfg.hp,
+    dmg: cfg.dmg, range: cfg.range, attackCd: 0, attackSpeed: cfg.attackCd,
+    alive: true, active: kind === 'king' ? false : true,
+    target: null
+  };
+}
+function initTowers() {
+  state.towers = [
+    makeTower('pt-l', 'player', 25, PLAYER_TOWER_Y, 'princess'),
+    makeTower('pt-r', 'player', 75, PLAYER_TOWER_Y, 'princess'),
+    makeTower('pt-k', 'player', 50, 95, 'king'),
+    makeTower('et-l', 'enemy', 25, ENEMY_TOWER_Y, 'princess'),
+    makeTower('et-r', 'enemy', 75, ENEMY_TOWER_Y, 'princess'),
+    makeTower('et-k', 'enemy', 50, 5, 'king')
+  ];
+}
+function towerActiveForTarget(tower) {
+  if (tower.kind !== 'king') return true;
+  const princesses = state.towers.filter(t => t.side === tower.side && t.kind === 'princess');
+  return princesses.some(p => !p.alive);
+}
+
+// ============================================================
+//  SPIELSTART
+// ============================================================
+function initDecks() {
+  const playerCards = state.deckIds.map(id => scaled(cardById(id), cardLevel(id)));
+  state.deck = shuffle([...playerCards]);
+  state.hand = state.deck.splice(0, 4);
+  const botPool = shuffle([...CARDS]).slice(0, 8).map(c => scaled(c, 1));
+  state.enemyHand = botPool.slice(0, 4);
+  state.enemyDeck = botPool.slice(4);
+}
+function startGame(difficulty) {
+  if (state.deckIds.length !== 8) { showToast(t('needDeck')); return; }
+  botConfig = BOT_CONFIG[difficulty] || BOT_CONFIG.easy;
+  document.getElementById('start').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  state.running = true;
+  state.difficulty = difficulty;
+  state.timeLeft = 180;
+  state.elixir = 5; state.enemyElixir = 5;
+  state.playerCrowns = 0; state.enemyCrowns = 0;
+  state.units = []; state.nextId = 1;
+  state.cardsPlayed = 0; state.damageDealt = 0;
+  effects.length = 0;
+  queuedCardIndex = null;
+  document.getElementById('player-crowns').textContent = '0';
+  document.getElementById('enemy-crowns').textContent = '0';
+  document.getElementById('timer').textContent = '180';
+  initTowers();
+  initDecks();
+  render();
+  requestAnimationFrame(loop);
+  if (elixirTimer) clearInterval(elixirTimer);
+  if (gameTimer) clearInterval(gameTimer);
+  if (botTimer) clearInterval(botTimer);
+  elixirTimer = setInterval(tickElixir, 1000);
+  gameTimer = setInterval(tickTimer, 1000);
+  botTimer = setInterval(botThink, botConfig.thinkMs);
+}
+function stopTimers() {
+  if (elixirTimer) { clearInterval(elixirTimer); elixirTimer = null; }
+  if (gameTimer) { clearInterval(gameTimer); gameTimer = null; }
+  if (botTimer) { clearInterval(botTimer); botTimer = null; }
+}
+
+// ============================================================
+//  ELIXIER & TIMER
+// ============================================================
+function tickElixir() {
+  if (!state.running) return;
+  state.elixir = Math.min(10, state.elixir + 1);
+  state.enemyElixir = Math.min(10, state.enemyElixir + 1);
+  renderElixir();
+  renderHand();
+}
+function tickTimer() {
+  if (!state.running) return;
+  state.timeLeft--;
+  document.getElementById('timer').textContent = state.timeLeft;
+  if (state.timeLeft <= 0) {
+    if (state.playerCrowns > state.enemyCrowns) endGame('win');
+    else if (state.enemyCrowns > state.playerCrowns) endGame('loss');
+    else endGame('draw');
+  }
+}
+
+// ============================================================
+//  EFFEKTE
+// ============================================================
+const effects = [];
+function spawnProjectile(fromX, fromY, toX, toY) {
+  effects.push({ type:'projectile', startX:fromX, startY:fromY, toX, toY, t:0, dur:0.25 });
+}
+function spawnHit(x, y, amount) {
+  effects.push({ type:'hit', x, y, text:'-'+Math.round(amount), t:0, dur:0.6 });
+}
+function spawnExplosion(x, y, radius) {
+  effects.push({ type:'explosion', x, y, radius, t:0, dur:0.4 });
+}
+
+// ============================================================
+//  KARTE AUSSPIELEN
+// ============================================================
+function playCard(card, x, y, side) {
+  const elixir = side === 'player' ? state.elixir : state.enemyElixir;
+  if (elixir < card.cost) return false;
+  if (side === 'player') state.elixir -= card.cost;
+  else state.enemyElixir -= card.cost;
+  if (side === 'player') state.cardsPlayed++;
+
+  if (card.type === 'spell') {
+    spawnExplosion(x, y, card.radius);
+    const targets = state.units.filter(u => u.side !== side && u.hp > 0 && dist(u.x, u.y, x, y) <= card.radius);
+    targets.forEach(u => {
+      const dmg = Math.min(u.hp, card.dmg);
+      u.hp -= card.dmg;
+      spawnHit(u.x, u.y, dmg);
+      if (side === 'player') state.damageDealt += dmg;
+    });
+    state.towers.filter(t => t.side !== side && t.alive && dist(t.x, t.y, x, y) <= card.radius)
+      .forEach(t => {
+        const dmg = Math.min(t.hp, card.dmg);
+        t.hp -= card.dmg;
+        spawnHit(t.x, t.y, dmg);
+        if (side === 'player') state.damageDealt += dmg;
+        if (t.kind === 'king') t.active = true;
+      });
+    cleanupDead();
+  } else {
+    const count = card.count || 1;
+    for (let i = 0; i < count; i++) {
+      state.units.push({
+        id: state.nextId++, side, card,
+        x: Math.max(2, Math.min(98, x + (i - (count - 1) / 2) * 3)),
+        y: Math.max(2, Math.min(98, y)),
+        hp: card.hp, maxHp: card.hp,
+        target: null, attackCd: 0, attackAnim: 0
+      });
+    }
+  }
+  render();
+  return true;
+}
+
+// ============================================================
+//  HAND + PLATZIERUNG
+// ============================================================
+let queuedCardIndex = null;
+function renderHand() {
+  const el = document.getElementById('hand');
+  el.innerHTML = '';
+  state.hand.forEach((card, i) => {
+    const div = document.createElement('div');
+    div.className = 'card' + (state.elixir < card.cost ? ' disabled' : '') +
+                    (queuedCardIndex === i ? ' queued' : '');
+    div.innerHTML = `<span class="cost">${card.cost}</span><span class="lvl">Lv${cardLevel(card.id)}</span>` +
+                    `<span class="icon">${card.icon}</span><span class="name">${cardName(card)}</span>` +
+                    `<button class="card-info-btn" data-id="${card.id}">ℹ️</button>`;
+    div.onclick = (e) => {
+      if (e.target.classList.contains('card-info-btn')) { openInfo(card.id); e.stopPropagation(); return; }
+      selectCard(i);
+    };
+    el.appendChild(div);
+  });
+  renderElixir();
+}
+function selectCard(i) {
+  const card = state.hand[i];
+  if (!card || state.elixir < card.cost) return;
+  if (queuedCardIndex === i) { queuedCardIndex = null; hideGhost(); renderHand(); return; }
+  queuedCardIndex = i;
+  renderHand();
+  if (card.type === 'spell') showToast(t('spellHint'));
+  else showToast(t('placeHint', { name: cardName(card) }));
+  updateGhostSize(card);
+}
+function renderElixir() {
+  document.getElementById('elixir-count').textContent = Math.floor(state.elixir);
+  document.getElementById('elixir-fill').style.width = (state.elixir / 10 * 100) + '%';
+}
+function arenaAspect() {
+  const a = document.getElementById('arena');
+  return a.clientHeight / a.clientWidth;
+}
+function updateGhostSize(card) {
+  const ghost = document.getElementById('placement-ghost');
+  const zone = document.getElementById('spell-zone');
+  if (card.type === 'spell') {
+    ghost.style.display = 'none';
+    zone.style.display = 'block';
+    zone.style.width = (card.radius * 2) + '%';
+    zone.style.height = (card.radius * 2 * arenaAspect()) + '%';
+  } else {
+    zone.style.display = 'none';
+    ghost.style.display = 'block';
+  }
+}
+function hideGhost() {
+  document.getElementById('placement-ghost').style.display = 'none';
+  document.getElementById('spell-zone').style.display = 'none';
+}
+function updateGhostPosition(clientX, clientY) {
+  if (queuedCardIndex === null) return;
+  const arena = document.getElementById('arena');
+  const rect = arena.getBoundingClientRect();
+  const x = ((clientX - rect.left) / rect.width) * 100;
+  const y = ((clientY - rect.top) / rect.height) * 100;
+  const ghost = document.getElementById('placement-ghost');
+  const zone = document.getElementById('spell-zone');
+  const card = state.hand[queuedCardIndex];
+  if (!card) return;
+  if (card.type === 'spell') { zone.style.left = x + '%'; zone.style.top = y + '%'; }
+  else { ghost.style.left = x + '%'; ghost.style.top = y + '%'; }
+}
+const arenaEl = document.getElementById('arena');
+arenaEl.addEventListener('pointermove', (e) => {
+  if (queuedCardIndex !== null) updateGhostPosition(e.clientX, e.clientY);
+});
+arenaEl.addEventListener('pointerdown', (e) => {
+  if (queuedCardIndex === null || !state.running) return;
+  const card = state.hand[queuedCardIndex];
+  if (!card) { queuedCardIndex = null; hideGhost(); return; }
+  const rect = arenaEl.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) / rect.width) * 100;
+  const y = ((e.clientY - rect.top) / rect.height) * 100;
+  if (card.type !== 'spell' && y < 50) { showToast(t('invalidPlace')); return; }
+  if (playCard(card, x, y, 'player')) {
+    state.hand.splice(queuedCardIndex, 1);
+    state.hand.push(state.deck.shift());
+    state.deck.push(card);
+  }
+  queuedCardIndex = null;
+  hideGhost();
+  renderHand();
+});
+
+// ============================================================
+//  BOT-KI
+// ============================================================
+function botThink() {
+  if (!state.running) return;
+  if (state.enemyElixir < 2) return;
+  const threats = state.units.filter(u => u.side === 'player' && u.y < 55 && u.hp > 0);
+  if (threats.length >= 2 && Math.random() < botConfig.spellChance) {
+    const spell = state.enemyHand.find(c => c.type === 'spell' && c.cost <= state.enemyElixir);
+    if (spell) {
+      const cx = threats.reduce((s, u) => s + u.x, 0) / threats.length;
+      const cy = threats.reduce((s, u) => s + u.y, 0) / threats.length;
+      if (playCard(spell, cx, cy, 'enemy')) {
+        const idx = state.enemyHand.indexOf(spell);
+        state.enemyHand[idx] = state.enemyDeck.shift();
+        state.enemyDeck.push(spell);
+        return;
+      }
+    }
+  }
+  let card = null, targetX = 20 + Math.random() * 60, targetY = 15 + Math.random() * 15;
+  if (threats.length > 0 && botConfig.smartTarget) {
+    const defenders = state.enemyHand
+      .filter(c => c.type !== 'spell' && !c.static && c.cost <= state.enemyElixir)
+      .sort((a, b) => a.cost - b.cost);
+    card = defenders[0] || null;
+    if (card) {
+      const th = threats[0];
+      targetX = Math.max(10, Math.min(90, th.x));
+      targetY = Math.max(10, Math.min(45, th.y - 8));
+    }
+  }
+  if (!card) {
+    const affordable = state.enemyHand.filter(c =>
+      c.type !== 'spell' && !c.static && c.cost <= state.enemyElixir - botConfig.elixirBuffer
+    );
+    if (!affordable.length) return;
+    if (Math.random() > botConfig.aggression && !botConfig.smartTarget) return;
+    if (botConfig.smartTarget) { affordable.sort((a, b) => b.cost - a.cost); card = affordable[0]; }
+    else card = affordable[Math.floor(Math.random() * affordable.length)];
+    targetX = Math.random() < 0.5 ? 25 : 75;
+    targetY = 15 + Math.random() * 10;
+  }
+  if (!card) return;
+  if (state.enemyElixir - card.cost < 0) return;
+  if (playCard(card, targetX, targetY, 'enemy')) {
+    const idx = state.enemyHand.indexOf(card);
+    state.enemyHand[idx] = state.enemyDeck.shift();
+    state.enemyDeck.push(card);
+  }
+}
+
+// ============================================================
+//  GAME LOOP
+// ============================================================
+let lastTime = 0;
+function loop(t) {
+  if (!state.running) return;
+  const dt = Math.min((t - lastTime) / 1000, 0.1);
+  lastTime = t;
+  update(dt);
+  updateEffects(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+function updateEffects(dt) {
+  for (let i = effects.length - 1; i >= 0; i--) {
+    effects[i].t += dt;
+    if (effects[i].t >= effects[i].dur) effects.splice(i, 1);
+  }
+}
+function moveTowards(u, tx, ty, dt) {
+  const dx = tx - u.x, dy = ty - u.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 0.01) return;
+  const spd = Math.min(u.card.speed * 8 * dt, d);
+  u.x += (dx / d) * spd;
+  u.y += (dy / d) * spd;
+}
+function attack(u, target, dt) {
+  u.attackCd -= dt;
+  if (u.attackCd <= 0) {
+    u.attackCd = 1.0;
+    u.attackAnim = 0.3;
+    const dmg = u.card.dmg;
+    target.hp -= dmg;
+    spawnHit(target.x, target.y, dmg);
+    if (target.kind === 'king') target.active = true;
+    if (u.side === 'player') state.damageDealt += Math.min(dmg, target.maxHp || dmg);
+    if (u.card.type === 'ranged') spawnProjectile(u.x, u.y, target.x, target.y);
+  }
+}
+function updateTowers(dt) {
+  state.towers.forEach(tw => {
+    if (!tw.alive) return;
+    if (tw.kind === 'king' && !tw.active) return;
+    const enemies = state.units.filter(u => u.side !== tw.side && u.hp > 0 && dist(u.x, u.y, tw.x, tw.y) <= tw.range);
+    if (!enemies.length) { tw.target = null; return; }
+    const target = enemies.reduce((a, b) =>
+      dist(tw.x, tw.y, a.x, a.y) < dist(tw.x, tw.y, b.x, b.y) ? a : b);
+    tw.target = target;
+    tw.attackCd -= dt;
+    if (tw.attackCd <= 0) {
+      tw.attackCd = tw.attackSpeed;
+      target.hp -= tw.dmg;
+      spawnHit(target.x, target.y, tw.dmg);
+      spawnProjectile(tw.x, tw.y, target.x, target.y);
+    }
+  });
+}
+function update(dt) {
+  updateTowers(dt);
+  state.units.forEach(u => {
+    if (u.hp <= 0) return;
+    if (u.attackAnim > 0) u.attackAnim -= dt;
+    if (u.card.static) {
+      if (!u.target || u.target.hp <= 0) u.target = findTarget(u);
+      if (u.target) {
+        const d = dist(u.x, u.y, u.target.x, u.target.y);
+        if (d <= (u.card.range || 1)) attack(u, u.target, dt);
+      }
+      return;
+    }
+    if (!u.target || u.target.hp <= 0) u.target = findTarget(u);
+    if (!u.target) return;
+    const sameSide = (u.y < 50) === (u.target.y < 50);
+    if (!sameSide) {
+      const bridgeX = u.x < 50 ? 25 : 75;
+      if (Math.abs(u.x - bridgeX) > 3) { moveTowards(u, bridgeX, 50, dt); return; }
+      moveTowards(u, u.target.x, u.target.y, dt);
+    } else {
+      const d = dist(u.x, u.y, u.target.x, u.target.y);
+      if (d > (u.card.range || 1)) moveTowards(u, u.target.x, u.target.y, dt);
+      else attack(u, u.target, dt);
+    }
+  });
+  cleanupDead();
+}
+function findTarget(u) {
+  const enemies = state.units.filter(o => o.side !== u.side && o.hp > 0);
+  const towers = state.towers.filter(t => t.side !== u.side && t.alive && towerActiveForTarget(t));
+  let candidates;
+  if (u.card.target === 'tower') candidates = towers;
+  else {
+    const nearbyEnemies = enemies.filter(o => dist(u.x, u.y, o.x, o.y) < 8);
+    candidates = nearbyEnemies.length ? nearbyEnemies : towers;
+  }
+  if (!candidates.length) return null;
+  return candidates.reduce((a, b) =>
+    dist(u.x, u.y, a.x, a.y) < dist(u.x, u.y, b.x, b.y) ? a : b);
+}
+function cleanupDead() {
+  state.units = state.units.filter(u => u.hp > 0);
+  state.towers.forEach(t => {
+    if (t.alive && t.hp <= 0) {
+      t.alive = false;
+      if (t.side === 'enemy') state.playerCrowns++;
+      else state.enemyCrowns++;
+      document.getElementById('player-crowns').textContent = state.playerCrowns;
+      document.getElementById('enemy-crowns').textContent = state.enemyCrowns;
+      const ownKing = state.towers.find(k => k.side === t.side && k.kind === 'king');
+      if (t.kind === 'princess' && ownKing) ownKing.active = true;
+      if (t.kind === 'king') {
+        if (t.side === 'enemy') endGame('win');
+        else endGame('loss');
+      }
+    }
+  });
+}
+
+// ============================================================
+//  RENDERING
+// ============================================================
+function render() {
+  const arena = arenaEl;
+  arena.innerHTML = '';
+  const river = document.createElement('div'); river.id = 'river'; arena.appendChild(river);
+  ['l','r'].forEach(s => {
+    const b = document.createElement('div'); b.id = 'bridge-' + s; arena.appendChild(b);
+  });
+  state.towers.forEach(t => {
+    if (!t.alive) return;
+    const el = document.createElement('div');
+    el.className = 'tower ' + t.side + (t.kind === 'king' ? ' king' : '') + (t.active ? ' active' : '');
+    el.style.left = t.x + '%'; el.style.top = t.y + '%';
+    el.innerHTML = `<span>${t.kind === 'king' ? '👑' : '🏰'}</span><span class="thp">${Math.ceil(t.hp)}</span>`;
+    arena.appendChild(el);
+  });
+  state.units.forEach(u => {
+    const el = document.createElement('div');
+    el.className = 'unit ' + u.side + (u.attackAnim > 0 ? ' attacking' : '');
+    el.style.left = u.x + '%'; el.style.top = u.y + '%';
+    el.textContent = u.card.icon;
+    const bar = document.createElement('div');
+    bar.className = 'hpbar';
+    const fill = document.createElement('div');
+    fill.style.width = Math.max(0, (u.hp / u.maxHp) * 100) + '%';
+    bar.appendChild(fill);
+    el.appendChild(bar);
+    arena.appendChild(el);
+  });
+  effects.forEach(e => {
+    if (e.type === 'hit') {
+      const el = document.createElement('div');
+      el.className = 'hit';
+      el.style.left = e.x + '%'; el.style.top = e.y + '%';
+      el.style.opacity = 1 - (e.t / e.dur);
+      el.textContent = e.text;
+      arena.appendChild(el);
+    } else if (e.type === 'explosion') {
+      const el = document.createElement('div');
+      el.className = 'explosion';
+      el.style.left = e.x + '%'; el.style.top = e.y + '%';
+      const size = e.radius * 2;
+      el.style.width = size + '%';
+      el.style.height = (size * arenaAspect()) + '%';
+      arena.appendChild(el);
+    } else if (e.type === 'projectile') {
+      const k = Math.min(1, e.t / e.dur);
+      const px = e.startX + (e.toX - e.startX) * k;
+      const py = e.startY + (e.toY - e.startY) * k;
+      const el = document.createElement('div');
+      el.className = 'projectile';
+      el.style.left = px + '%'; el.style.top = py + '%';
+      arena.appendChild(el);
+    }
+  });
+  const ghost = document.getElementById('placement-ghost');
+  const zone = document.getElementById('spell-zone');
+  if (ghost && queuedCardIndex !== null) arena.appendChild(ghost);
+  if (zone && queuedCardIndex !== null) arena.appendChild(zone);
+}
+
+// ============================================================
+//  ENDE (robust, Bugfix)
+// ============================================================
+let gameEnded = false;
+let endTimeout = null;
+
+function endGame(reason) {
+  if (gameEnded) return;
+  gameEnded = true;
+  state.running = false;
+  stopTimers();
+  hideGhost();
+  queuedCardIndex = null;
+
+  const msg = document.getElementById('msg');
+  const rewards = {
+    easy:   { win: 15, loss: -10, coins: 40 },
+    medium: { win: 30, loss: -20, coins: 70 },
+    hard:   { win: 50, loss: -30, coins: 110 }
+  };
+  const r = rewards[state.difficulty] || rewards.medium;
+  const coinsGain = r.coins;
+  state.coins += coinsGain;
+
+  let text = '';
+  if (reason === 'win') {
+    state.trophies = Math.max(0, state.trophies + r.win);
+    text = t('statsWin', { r: r.win, c: coinsGain, played: state.cardsPlayed });
+  } else if (reason === 'loss') {
+    state.trophies = Math.max(0, state.trophies + r.loss);
+    text = t('statsLoss', { r: r.loss, c: coinsGain, played: state.cardsPlayed });
+  } else {
+    text = t('statsDraw', { c: coinsGain, played: state.cardsPlayed });
+  }
+
+  saveProgress();
+  refreshBadges();
+
+  msg.textContent = text;
+  msg.style.display = 'block';
+
+  if (endTimeout) clearTimeout(endTimeout);
+  endTimeout = setTimeout(() => {
+    msg.style.display = 'none';
+    document.getElementById('app').style.display = 'none';
+    document.getElementById('start').style.display = 'flex';
+    state.units = [];
+    state.towers = [];
+    effects.length = 0;
+    gameEnded = false;
+    endTimeout = null;
+  }, 3000);
+}
+
+// ============================================================
+//  TOAST + INIT
+// ============================================================
+let toastTimer = null;
+function showToast(text) {
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2500);
+}
+
+if (state.deckIds.length !== 8) state.deckIds = [...STARTER_DECK];
+state.deckIds = state.deckIds.filter(id => cardById(id) && state.owned.includes(id));
+while (state.deckIds.length < 8) {
+  const next = STARTER_DECK.find(id => !state.deckIds.includes(id) && state.owned.includes(id));
+  if (!next) break;
+  state.deckIds.push(next);
+}
+
+setLang(lang);
+refreshBadges();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
